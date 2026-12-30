@@ -38,3 +38,9 @@ Read-only mode also offers screen_status. Write mode adds screenOn, screenOff, s
 [Native dashboard guide](https://github.com/jxlarrea/kiosk-satellite/blob/main/docs/native-dashboards.md) · [Remote API](https://github.com/jxlarrea/kiosk-satellite/blob/main/docs/remote-api.md)
 
 Run node --test test.mjs with Node 24 to exercise the HTTP server against a simulated kiosk.
+
+## Plugin management (0.2.0)
+
+Use list_plugins and plugin_status to inspect the master switch and individual plugins. Plugin settings are omitted. With allow_writes enabled, enable_plugin and disable_plugin change a single installed plugin by ID.
+
+Installation runs third-party code on the tablet. Review the package and permissions first. Set trusted_plugin_sha256 in the Home Assistant app options to the independently verified SHA-256 of one approved ZIP and restart. The empty default blocks all installations. Send install_plugin the tablet alias and zip_base64 (standard base64 without whitespace, maximum original size 4 MiB). This invokes Kiosk's trusted local ZIP installer and can replace an existing plugin. Verify the ID and version with list_plugins before enabling it. Clear the hash and restart when finished. Keep both connections private.

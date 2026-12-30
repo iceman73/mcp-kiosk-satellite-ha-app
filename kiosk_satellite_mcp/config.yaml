@@ -1,6 +1,6 @@
 name: Kiosk Satellite MCP
 slug: kiosk_satellite_mcp
-version: "0.1.0"
+version: "0.2.0"
 description: Manage Kiosk Satellite tablets and native dashboards over MCP
 arch: [amd64, aarch64]
 startup: application
@@ -11,10 +11,12 @@ ports:
 options:
   mcp_token: ""
   allow_writes: false
+  trusted_plugin_sha256: ""
   tablets: []
 schema:
   mcp_token: password
   allow_writes: bool
+  trusted_plugin_sha256: "str?"
   tablets:
     - name: str
       url: str

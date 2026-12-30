@@ -1,6 +1,6 @@
 import {createServer} from 'node:http'
 import {readFileSync} from 'node:fs'
-import {timingSafeEqual} from 'node:crypto'
+import {createHash,timingSafeEqual} from 'node:crypto'
 
 const definitions=[]
 function tool(name,description,keys='',write=false){
@@ -17,10 +17,15 @@ tool('create_dashboard','Create blank dashboard, then list and read it to edit',
 tool('save_dashboard','Replace checked YAML using rev from get_dashboard. Returns previous YAML for undo','tablet id yaml rev',true)
 tool('import_dashboard','Create new dashboard from export_dashboard file with entity IDs','tablet title file',true)
 tool('screen_status','Read screen power','tablet')
+tool('list_plugins','List installed plugins and the master switch without settings','tablet')
+tool('plugin_status','Inspect one installed plugin by ID','tablet id')
+tool('enable_plugin','Enable an installed plugin by ID','tablet id',true)
+tool('disable_plugin','Disable an installed plugin by ID','tablet id',true)
+tool('install_plugin','Install a reviewed ZIP matching trusted_plugin_sha256 in app options. Provide standard base64, up to 4 MiB.','tablet zip_base64',true)
 for(const action of ['screenOn','screenOff','startScreensaver','stopScreensaver','reload'])
   tool(action,'Run '+action+' on tablet','tablet',true)
 
-export function server({mcp_token,tablets,allow_writes}){
+export function server({mcp_token,tablets,allow_writes,trusted_plugin_sha256=''}){
   if(!/^[!-~]{32,256}$/.test(mcp_token??'')) throw Error('Set a random MCP token of 32–256 printable ASCII characters without spaces')
   const devices=new Map()
   for(const t of tablets){
@@ -37,6 +42,14 @@ export function server({mcp_token,tablets,allow_writes}){
       if(!Object.hasOwn(args,key)||!v||typeof v!==p.type||Array.isArray(v)) throw Error('Invalid '+key)
     }
     if(name==='list_tablets') return [...devices.keys()]
+    if(name==='install_plugin'){
+      const bytes=Buffer.from(args.zip_base64,'base64')
+      if(bytes.length>4194304 || bytes.length<22 || bytes.readUInt32LE(0)!==0x04034b50 ||
+          bytes.toString('base64')!==args.zip_base64) throw Error('Expected a base64 ZIP up to 4 MiB')
+      const digest=createHash('sha256').update(bytes).digest('hex')
+      if(digest!==trusted_plugin_sha256?.trim().toLowerCase())
+        throw Error('ZIP does not match trusted_plugin_sha256 in app configuration')
+    }
     const {tablet,id,yaml,rev,title,file}=args
     const device=devices.get(tablet)
     if(!device) throw Error('Unknown tablet')
@@ -72,6 +85,30 @@ export function server({mcp_token,tablets,allow_writes}){
         if(!saved.rev||saved.errors?.length) throw Error('Save unconfirmed. Read again.')
         return {before,saved}
       }
+      case 'list_plugins':
+      case 'plugin_status':{
+        const state=await command('getPluginState')
+        if(!Array.isArray(state.plugins)) throw Error('Unexpected plugin state')
+        const plugins=state.plugins.map(p=>{
+          const info={}
+          for(const key of ['id','name','version','enabled','running','status','active','error','lastError','capabilities']){
+            const value=p[key]??p.manifest?.[key]
+            if(value!=null && (typeof value!=='object'||key==='capabilities')) info[key]=value
+          }
+          return info
+        })
+        if(name==='list_plugins') return {enabled:state.enabled,plugins}
+        const plugin=plugins.find(p=>p.id===id)
+        if(!plugin) throw Error('Plugin ID not found')
+        return {masterEnabled:state.enabled,plugin}
+      }
+      case 'enable_plugin':
+      case 'disable_plugin':
+        await command(name==='enable_plugin'?'enablePlugin':'disablePlugin',{id})
+        return {id,accepted:true}
+      case 'install_plugin':
+        await command('installPlugin',{data:args.zip_base64,trusted:true})
+        return {accepted:true,verify:'list_plugins'}
       default:return command(name)
     }
   }
@@ -91,7 +128,7 @@ export function server({mcp_token,tablets,allow_writes}){
       const chunks=[]
       let size=0
       for await(const chunk of req){
-        if((size+=chunk.length)>2097152) return send(413)
+        if((size+=chunk.length)>6291456) return send(413)
         chunks.push(chunk)
       }
       msg=JSON.parse(Buffer.concat(chunks))
@@ -101,7 +138,7 @@ export function server({mcp_token,tablets,allow_writes}){
     if(msg?.jsonrpc!=='2.0'||typeof method!=='string') return send(400,{jsonrpc:'2.0',id:null,error:{code:-32600,message:'Invalid request'}})
     if(id===undefined) return send(202)
     switch(method){
-      case 'initialize':return reply({protocolVersion:['2025-03-26','2025-06-18','2025-11-25'].includes(params?.protocolVersion)?params.protocolVersion:'2025-11-25',capabilities:{tools:{}},serverInfo:{name:'kiosk-satellite',version:'0.1.0'}})
+      case 'initialize':return reply({protocolVersion:['2025-03-26','2025-06-18','2025-11-25'].includes(params?.protocolVersion)?params.protocolVersion:'2025-11-25',capabilities:{tools:{}},serverInfo:{name:'kiosk-satellite',version:'0.2.0'}})
       case 'ping':return reply({})
       case 'tools/list':return reply({tools:available})
       case 'tools/call':
