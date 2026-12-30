@@ -1,0 +1,21 @@
+name: Kiosk Satellite MCP
+slug: kiosk_satellite_mcp
+version: "0.1.0"
+description: Manage Kiosk Satellite tablets and native dashboards over MCP
+arch: [amd64, aarch64]
+startup: application
+boot: manual
+init: false
+ports:
+  8794/tcp: 8794
+options:
+  mcp_token: ""
+  allow_writes: false
+  tablets: []
+schema:
+  mcp_token: password
+  allow_writes: bool
+  tablets:
+    - name: str
+      url: str
+      password: password
